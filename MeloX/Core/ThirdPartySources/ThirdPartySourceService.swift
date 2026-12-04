@@ -414,12 +414,9 @@ enum ThirdPartySourceService {
                 "Referer": "https://www.kugou.com/"
             ]
         }
-        if host.contains("126.net") || host.contains("music.163.com") {
-            return [
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                "Referer": "https://music.163.com/"
-            ]
-        }
+        // 对齐 Beans 原版：网易云 126.net 不加自定义头（AVPlayerItem(url:) 直连）。
+        // 之前自创的 Referer/UA 会让格式探测与实际播放两次请求拿到不同结果，
+        // 诱发 AudioConverter SIGBUS，故移除。
         return [:]
     }
 

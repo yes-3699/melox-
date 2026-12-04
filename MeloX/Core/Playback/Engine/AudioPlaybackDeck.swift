@@ -74,7 +74,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
         initialSeek = max(startAt, 0)
         isSeeking = true
         transition(to: .loading)
-        let format = await AudioPlaybackFormat.load(from: source.url)
+        let format = await AudioPlaybackFormat.load(from: source.url, headers: source.headers)
         guard itemID == id, !Task.isCancelled else { return false }
         let player = AudioStreaming.AudioPlayer(
             configuration: AudioPlayerConfiguration(
