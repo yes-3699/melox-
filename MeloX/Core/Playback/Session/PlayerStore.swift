@@ -1271,6 +1271,7 @@ final class PlayerStore {
             bitrate: nil,
             format: nil,
             quality: resolved.quality.meloXQuality,
+            headers: ThirdPartySourceService.playbackHeaders(for: resolved.url),
             isThirdParty: true
         )
     }

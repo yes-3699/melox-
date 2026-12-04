@@ -392,6 +392,32 @@ enum ThirdPartySourceService {
         }
     }
 
+    /// 第三方播放地址的请求头，对齐 Beans 原版 setupPlayer：
+    /// 各平台 CDN 需要对应 Referer / UA，缺少时会被防盗链拒绝（典型表现：
+    /// 进入 playing 后立刻 -11849 / 403，听起来像"放不出来"）。
+    static func playbackHeaders(for url: URL) -> [String: String] {
+        let host = url.host?.lowercased() ?? ""
+        if host.contains("qq.com") || host.contains("qqmusic") || host.contains("gitv.tv") {
+            return [
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:80.0) Gecko/20100101 Firefox/80.0",
+                "Referer": "https://y.qq.com/"
+            ]
+        }
+        if host.contains("kugou.com") || host.contains("kgimg.com") {
+            return [
+                "User-Agent": "Android15-1070-11440-46-0-DiscoveryDRADProtocol-wifi",
+                "Referer": "https://www.kugou.com/"
+            ]
+        }
+        if host.contains("126.net") || host.contains("music.163.com") {
+            return [
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": "https://music.163.com/"
+            ]
+        }
+        return [:]
+    }
+
     private static func safeURLSummary(_ url: URL) -> String {
         let host = url.host ?? "?"
         let path = url.path.isEmpty ? "/" : url.path
