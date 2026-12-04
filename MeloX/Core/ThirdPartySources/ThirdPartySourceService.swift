@@ -56,7 +56,11 @@ enum ThirdPartySourceService {
         return await withTaskGroup(of: Resolved?.self) { group in
             for source in uniqueSources {
                 group.addTask {
-                    if isScriptSource(source) {
+                    // 内联判断，避免在 @Sendable 闭包中调用可能被推断为 @MainActor 的静态方法。
+                    let kind = source.kind.lowercased()
+                    let isScript = kind.contains("script")
+                        || source.script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                    if isScript {
                         return await scriptSourceRequest(
                             source: source,
                             name: name,
@@ -84,11 +88,6 @@ enum ThirdPartySourceService {
             }
             return nil
         }
-    }
-
-    private static func isScriptSource(_ source: ThirdPartySource) -> Bool {
-        let kind = source.kind.lowercased()
-        return kind.contains("script") || source.script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
 
     // MARK: - URL 模板音源
