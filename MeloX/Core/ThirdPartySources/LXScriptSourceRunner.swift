@@ -299,12 +299,17 @@ final class MeloXLXScriptBridge: NSObject, MeloXLXScriptBridgeExports {
             guard let self else { return }
             self.runtimeQueue.async {
                 if let error {
+                    ThirdPartySourceLog.trace("lx.request 网络失败：\(error.localizedDescription) url=\(String(url.prefix(120)))")
                     callback.call(withArguments: [["message": error.localizedDescription], NSNull()])
                     return
                 }
                 guard let http = response as? HTTPURLResponse else {
+                    ThirdPartySourceLog.trace("lx.request 无 HTTP 响应：\(String(url.prefix(120)))")
                     callback.call(withArguments: [["message": "No HTTP response"], NSNull()])
                     return
+                }
+                if http.statusCode >= 400 {
+                    ThirdPartySourceLog.trace("lx.request HTTP \(http.statusCode)：\(String(url.prefix(120)))")
                 }
                 let parsed = self.parseBody(data)
                 let responseType = requestOptions["responseType"] as? String
@@ -380,6 +385,8 @@ final class MeloXLXScriptRuntime {
 
         context.exceptionHandler = { _, exception in
             if let exception {
+                let message = exception.toString() ?? String(describing: exception)
+                ThirdPartySourceLog.trace("脚本执行异常：\(String(message.prefix(300)))")
                 ThirdPartySourceLog.logger.debug("第三方脚本执行异常：\(exception)")
             }
         }
@@ -523,13 +530,19 @@ final class MeloXLXScriptRuntime {
             """)
             context.evaluateScript("globalThis.cerumusic = { request: function(url, options, callback) { return globalThis.lx.request(url, options, callback); }, utils: globalThis.lx.utils, env: globalThis.lx.env, version: globalThis.lx.version, currentScriptInfo: globalThis.lx.currentScriptInfo, NoticeCenter: function() {}, stopRequests: function() {} }; ")
             _ = context.evaluateScript(script)
+            if let initError = context.exception {
+                ThirdPartySourceLog.trace("脚本加载异常：\(String((initError.toString() ?? "").prefix(300)))")
+            }
             if context.exception == nil {
                 _ = context.evaluateScript("globalThis.__meloxPlugin = module.exports;")
                 _ = context.evaluateScript("globalThis.__meloxMusicPlugin = globalThis.MusicPlugin || {};")
                 initialized = context.exception == nil
             }
         }
-        if !initialized { return nil }
+        if !initialized {
+            ThirdPartySourceLog.trace("脚本运行时初始化失败（可能有语法/API 不兼容）")
+            return nil
+        }
     }
 
     func register(handler: JSValue, for event: String) {
@@ -558,12 +571,16 @@ final class MeloXLXScriptRuntime {
             resultLock.unlock()
             semaphore.signal()
         }
-        done.onReject = { _ in
+        done.onReject = { reason in
+            ThirdPartySourceLog.trace("脚本 reject：\(String(reason.prefix(300)))")
             semaphore.signal()
         }
 
         queue.async {
+            // 兼容多种注册事件名：LX 官方用 "request"，部分脚本用 "musicUrl" / "getMusicUrl"。
             let handler = self.handlers["request"]
+                ?? self.handlers["musicUrl"]
+                ?? self.handlers["getMusicUrl"]
             let resolverKind = self.context.evaluateScript("""
             (function() {
                 if (typeof __meloxPlugin !== 'undefined' && typeof __meloxPlugin.musicUrl === 'function') {
@@ -575,10 +592,18 @@ final class MeloXLXScriptRuntime {
                 if (typeof __meloxPlugin !== 'undefined' && typeof __meloxPlugin.getMusicUrl === 'function') {
                     return 'pluginGetMusicUrl';
                 }
+                if (typeof globalThis.musicUrl === 'function') {
+                    return 'globalMusicUrl';
+                }
+                if (typeof globalThis.getMusicUrl === 'function') {
+                    return 'globalGetMusicUrl';
+                }
                 return '';
             })()
             """)?.toString() ?? ""
             guard handler != nil || !resolverKind.isEmpty else {
+                let registered = Array(self.handlers.keys).sorted().joined(separator: ",")
+                ThirdPartySourceLog.trace("脚本无解析入口：request handler=\(handler != nil) exports解析=\(resolverKind.isEmpty ? "无" : resolverKind) 已注册事件=[\(registered)]")
                 ThirdPartySourceLog.logger.debug("第三方脚本没有可用的音乐地址解析入口：\(self.sourceID)")
                 semaphore.signal()
                 return
@@ -597,6 +622,10 @@ final class MeloXLXScriptRuntime {
                     invocation = "__meloxMusicPlugin.getMusicUrl(__meloxPayload.source, __meloxPayload.info.musicInfo.musicId || __meloxPayload.info.musicInfo.songmid || __meloxPayload.info.musicInfo.id, __meloxPayload.info.type)"
                 case "pluginGetMusicUrl":
                     invocation = "__meloxPlugin.getMusicUrl(__meloxPayload.source, __meloxPayload.info.musicInfo.musicId || __meloxPayload.info.musicInfo.songmid || __meloxPayload.info.musicInfo.id, __meloxPayload.info.type)"
+                case "globalMusicUrl":
+                    invocation = "globalThis.musicUrl(__meloxPayload.source, __meloxPayload.info.musicInfo, __meloxPayload.info.type)"
+                case "globalGetMusicUrl":
+                    invocation = "globalThis.getMusicUrl(__meloxPayload.source, __meloxPayload.info.musicInfo.musicId || __meloxPayload.info.musicInfo.songmid || __meloxPayload.info.musicInfo.id, __meloxPayload.info.type)"
                 default:
                     invocation = "__meloxPlugin.musicUrl(__meloxPayload.source, __meloxPayload.info.musicInfo, __meloxPayload.info.type)"
                 }
@@ -615,19 +644,25 @@ final class MeloXLXScriptRuntime {
                 }
             })();
             """)
-            if self.context.exception != nil {
-                ThirdPartySourceLog.logger.debug("第三方脚本调用异常：\(self.sourceID)")
+            if let callError = self.context.exception {
+                ThirdPartySourceLog.trace("脚本调用异常：\(String((callError.toString() ?? "").prefix(300)))")
                 semaphore.signal()
             }
         }
 
         let deadline = DispatchTime.now() + timeout
         if semaphore.wait(timeout: deadline) == .timedOut {
-            ThirdPartySourceLog.logger.debug("第三方脚本调用超时：\(self.sourceID) \(Int(timeout))s")
+            ThirdPartySourceLog.trace("脚本调用超时 \(Int(timeout))s：多为脚本内 lx.request 异步未回传")
         }
         resultLock.lock()
         let finalResult = result
         resultLock.unlock()
+        if let finalResult {
+            let summary = String(describing: finalResult)
+            ThirdPartySourceLog.trace("脚本返回原始值：\(String(summary.prefix(200)))")
+        } else {
+            ThirdPartySourceLog.trace("脚本返回空值（未 resolve 或返回 null）")
+        }
         return finalResult
     }
 }
