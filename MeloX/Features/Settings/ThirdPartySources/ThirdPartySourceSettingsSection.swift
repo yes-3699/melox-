@@ -48,18 +48,9 @@ struct ThirdPartySourceManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = ThirdPartySourceStore.shared
 
-    /// 覆盖常见音源脚本扩展名；用具体类型而不是 .item/.data，避免 fileImporter 构建期崩溃。
-    private static let importContentTypes: [UTType] = {
-        var types = Set<UTType>([.text, .plainText, .json, .javaScript])
-        for ext in ["js", "json", "txt", "m3u", "m3u8", "yml", "yaml", "lx", "cfg", "conf"] {
-            if let type = UTType(filenameExtension: ext) { types.insert(type) }
-        }
-        return Array(types)
-    }()
-
     @State private var importMode: ThirdPartySourceImportMode = .paste
     @State private var showImportSheet = false
-    @State private var showFileImporter = false
+    @State private var showFilePicker = false
     @State private var editingSource: ThirdPartySource?
     @State private var errorMessage: String?
     @State private var diagnosticLines: [String] = []
@@ -116,7 +107,7 @@ struct ThirdPartySourceManagerView: View {
 
                 Button {
                     if importMode == .file {
-                        showFileImporter = true
+                        showFilePicker = true
                     } else {
                         showImportSheet = true
                     }
@@ -168,35 +159,21 @@ struct ThirdPartySourceManagerView: View {
         .sheet(isPresented: $showImportSheet) {
             ThirdPartySourceImportSheet(mode: importMode)
         }
-        // 只用具体 UTType：抽象类型（.item / .data）在 fileImporter 里会让页面构建时崩溃。
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: Self.importContentTypes,
-            allowsMultipleSelection: false
-        ) { result in
-            // 用户取消选择时 result 是 failure，不能当作「导入失败」弹窗。
-            guard case .success(let urls) = result, let url = urls.first else { return }
-            // fileImporter 返回的是安全作用域 URL，不申请授权就无法读取，
-            // 这是「选了文件却没有任何反应 / 添加不进去」的根因。
-            let didGainAccess = url.startAccessingSecurityScopedResource()
-            defer {
-                if didGainAccess { url.stopAccessingSecurityScopedResource() }
-            }
-            do {
-                let sources = try ThirdPartySourceImportParser.parse(fileURL: url)
-                guard !sources.isEmpty else {
-                    errorMessage = "文件已读取，但没有识别到可用的音源配置"
-                    return
-                }
-                store.addSources(sources.map { source in
-                    var updated = source
-                    updated.id = UUID().uuidString
-                    return updated
-                })
-            } catch {
-                errorMessage = "读取或解析文件失败：\(error.localizedDescription)"
-            }
+        // 与 Beans 原版一致：用 UIDocumentPickerViewController(asCopy: true)。
+        // asCopy 会把文件复制进 App 沙箱，返回可直接读取的 URL，不需要安全作用域授权；
+        // SwiftUI .fileImporter 返回的 URL 在 LiveContainer 里读不到，这是导入无反应的根因。
+        #if canImport(UIKit)
+        .fullScreenCover(isPresented: $showFilePicker) {
+            ThirdPartySourceDocumentPicker(
+                onPick: { url in
+                    showFilePicker = false
+                    importFile(url)
+                },
+                onCancel: { showFilePicker = false }
+            )
+            .ignoresSafeArea()
         }
+        #endif
         .sheet(item: $editingSource) { source in
             ThirdPartySourceEditorSheet(source: source)
         }
@@ -209,7 +186,67 @@ struct ThirdPartySourceManagerView: View {
             Text(errorMessage ?? "")
         }
     }
+
+    /// 与 Beans 原版 importFile 一致：picker 用 asCopy 返回沙箱内可直接读取的 URL。
+    private func importFile(_ url: URL) {
+        ThirdPartySourceLog.trace("文件导入：\(url.lastPathComponent)")
+        do {
+            let sources = try ThirdPartySourceImportParser.parse(fileURL: url)
+            guard !sources.isEmpty else {
+                errorMessage = "文件中没有识别到可用的音源配置（\(url.lastPathComponent)）"
+                ThirdPartySourceLog.trace("文件导入失败：未识别到音源")
+                return
+            }
+            let normalized = sources.map { source in
+                var updated = source
+                updated.id = UUID().uuidString
+                return updated
+            }
+            store.addSources(normalized)
+            ThirdPartySourceLog.trace("文件导入成功：\(normalized.count) 个音源")
+            importMode = .paste
+        } catch {
+            errorMessage = "读取或解析文件失败：\(error.localizedDescription)"
+            ThirdPartySourceLog.trace("文件导入失败：\(error.localizedDescription)")
+        }
+    }
 }
+
+#if canImport(UIKit)
+/// 与 Beans 原版 SourceDocumentPicker 逐行一致。
+/// asCopy: true 让系统把文件复制进 App 沙箱，规避 LiveContainer 下 .fileImporter
+/// 返回的安全作用域 URL 无法读取的问题。
+private struct ThirdPartySourceDocumentPicker: UIViewControllerRepresentable {
+    let onPick: (URL) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [.json, .plainText, .item],
+            asCopy: true
+        )
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = false
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let parent: ThirdPartySourceDocumentPicker
+        init(_ parent: ThirdPartySourceDocumentPicker) { self.parent = parent }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard let url = urls.first else { return }
+            parent.onPick(url)
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            parent.onCancel()
+        }
+    }
+}
+#endif
 
 enum ThirdPartySourceImportMode: String, CaseIterable, Identifiable {
     case paste

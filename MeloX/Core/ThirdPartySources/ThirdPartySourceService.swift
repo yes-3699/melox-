@@ -318,9 +318,8 @@ enum ThirdPartySourceService {
         excludedHosts: Set<String>
     ) async -> Resolved? {
         guard let script = source.script?.trimmingCharacters(in: .whitespacesAndNewlines), !script.isEmpty else { return nil }
-        if let provider = source.headers["source"], !provider.isEmpty, provider != providerCode {
-            return nil
-        }
+        // 与 Beans 原版一致：脚本音源不受平台头限制（isScriptSource 永远放行），
+        // 很多 LX 脚本注释头写 source: tx / all，硬编码 wy 过滤会误杀它们。
         guard neteaseID > 0 else { return nil }
 
         let qualities = qualityCandidates(for: source, preferredQuality: preferredQuality)
