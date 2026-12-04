@@ -1,55 +1,47 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - 设置页入口（自 Beans Music 移植，适配 MeloX 的 Form/Section 风格）
+// MARK: - 设置页入口
+// 用 NavigationLink 而不是 Button + sheet：Form 里的 Section 对 sheet 支持不稳定，
+// 导航跳转是 Form 原生能力，不会有 present 宿主问题。
 
 struct ThirdPartySourceSettingsSection: View {
     @ObservedObject private var store = ThirdPartySourceStore.shared
-    @State private var showManager = false
 
     var body: some View {
-        // 注意：.sheet 不能直接挂在 Section 上——Section 在 Form/List 中会被
-        // 特殊处理，modifier 包装后 SwiftUI 可能找不到有效的宿主来 present，
-        // 点击按钮时会直接崩溃。用 Group 把 Section 包起来，sheet 挂在外层。
-        Group {
-            Section {
-                Picker("第三方音源", selection: Binding(
-                    get: { store.playbackMode },
-                    set: { store.playbackMode = $0 }
-                )) {
-                    ForEach(ThirdPartyPlaybackMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+        Section {
+            Picker("第三方音源", selection: Binding(
+                get: { store.playbackMode },
+                set: { store.playbackMode = $0 }
+            )) {
+                ForEach(ThirdPartyPlaybackMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
                 }
-
-                Button {
-                    showManager = true
-                } label: {
-                    HStack {
-                        Text("管理 / 导入音源")
-                        Spacer()
-                        Text("\(store.enabledSources.count) 个启用")
-                            .foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-            } header: {
-                Text("第三方音源")
-            } footer: {
-                Text("支持导入 LX Music / BakaMusic 风格的 JS 音源脚本或 URL 模板音源，用于播放失败、仅试听或 VIP 受限歌曲的兜底播放。")
             }
-        }
-        .sheet(isPresented: $showManager) {
-            ThirdPartySourceManagerSheet()
+
+            NavigationLink {
+                ThirdPartySourceManagerView()
+            } label: {
+                HStack {
+                    Text("管理 / 导入音源")
+                    Spacer()
+                    Text("\(store.enabledSources.count) 个启用")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("第三方音源")
+        } footer: {
+            Text("支持导入 LX Music / BakaMusic 风格的 JS 音源脚本或 URL 模板音源，用于播放失败、仅试听或 VIP 受限歌曲的兜底播放。")
         }
     }
 }
 
 // MARK: - 音源管理页
+// 保守实现：List + NavigationLink，不用 Form/.formStyle(.grouped)/EditButton/onDelete/onMove。
+// 这些组合在部分 iOS 版本上会在页面构建时就崩溃。
 
-struct ThirdPartySourceManagerSheet: View {
+struct ThirdPartySourceManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = ThirdPartySourceStore.shared
 
@@ -60,134 +52,110 @@ struct ThirdPartySourceManagerSheet: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    Picker("播放模式", selection: Binding(
-                        get: { store.playbackMode },
-                        set: { store.playbackMode = $0 }
-                    )) {
-                        ForEach(ThirdPartyPlaybackMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
+        List {
+            Section {
+                Picker("播放模式", selection: Binding(
+                    get: { store.playbackMode },
+                    set: { store.playbackMode = $0 }
+                )) {
+                    ForEach(ThirdPartyPlaybackMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
                     }
-                    Picker("优先音质", selection: Binding(
-                        get: { ThirdPartyAudioQuality.current },
-                        set: { UserDefaults.standard.set($0.rawValue, forKey: ThirdPartyAudioQuality.storageKey) }
-                    )) {
-                        ForEach(ThirdPartyAudioQuality.allCases) { quality in
-                            Text(quality.displayName).tag(quality)
-                        }
-                    }
-                } header: {
-                    Text("播放")
-                } footer: {
-                    Text("失败兜底：官方解析失败或仅试听时尝试第三方音源；优先使用：直接通过第三方音源播放，失败再回退官方。")
                 }
+                Picker("优先音质", selection: Binding(
+                    get: { ThirdPartyAudioQuality.current },
+                    set: { UserDefaults.standard.set($0.rawValue, forKey: ThirdPartyAudioQuality.storageKey) }
+                )) {
+                    ForEach(ThirdPartyAudioQuality.allCases) { quality in
+                        Text(quality.displayName).tag(quality)
+                    }
+                }
+            } header: {
+                Text("播放")
+            } footer: {
+                Text("失败兜底：官方解析失败或仅试听时尝试第三方音源；优先使用：直接通过第三方音源播放，失败再回退官方。")
+            }
 
-                Section {
+            Section {
+                if store.sources.isEmpty {
+                    Text("还没有音源，先导入一个吧。")
+                        .foregroundStyle(.secondary)
+                } else {
                     ForEach(store.sources) { source in
                         ThirdPartySourceRow(source: source) {
                             editingSource = source
                         }
                     }
-                    .onDelete { offsets in
-                        // 先收集 id 再删除：边遍历边删会导致索引越界崩溃。
-                        let ids = offsets.compactMap { index in
-                            store.sources.indices.contains(index) ? store.sources[index].id : nil
-                        }
-                        for id in ids {
-                            store.removeSource(id: id)
-                        }
+                }
+            } header: {
+                Text("音源列表（\(store.sources.count)）")
+            } footer: {
+                Text("顺序即尝试顺序，可点「编辑」调整平台与音质。")
+            }
+
+            Section("导入音源") {
+                Picker("导入方式", selection: $importMode) {
+                    ForEach(ThirdPartySourceImportMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
                     }
-                    .onMove { indices, target in
-                        // 走 store 的安全方法，不直接改 @Published 数组。
-                        guard let from = indices.first, let source = store.sources.indices.contains(from) ? store.sources[from] : nil else {
-                            return
-                        }
-                        let destination = max(0, min(target - (target > from ? 1 : 0), store.sources.count - 1))
-                        store.moveSource(id: source.id, by: destination - from)
+                }
+                .pickerStyle(.segmented)
+
+                Button {
+                    if importMode == .file {
+                        showFileImporter = true
+                    } else {
+                        showImportSheet = true
                     }
-                } header: {
-                    Text("音源列表（\(store.sources.count)）")
-                } footer: {
-                    Text("顺序即尝试顺序，可长按拖动排序；脚本音源按声明音质自动降级。")
+                } label: {
+                    Label(importMode.buttonTitle, systemImage: importMode.systemImage)
                 }
 
-                Section("导入音源") {
-                    Picker("导入方式", selection: $importMode) {
-                        ForEach(ThirdPartySourceImportMode.allCases) { mode in
-                            Text(mode.title).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    Button(importMode.buttonTitle, systemImage: importMode.systemImage) {
-                        if importMode == .file {
-                            showFileImporter = true
-                        } else {
-                            showImportSheet = true
-                        }
-                    }
-
-                    Button("手动新建音源", systemImage: "plus.square") {
-                        editingSource = ThirdPartySource(name: "", kind: "keyword", template: "")
-                    }
+                Button {
+                    editingSource = ThirdPartySource(name: "", kind: "keyword", template: "")
+                } label: {
+                    Label("手动新建音源", systemImage: "plus.square")
                 }
-            }
-            // 与 GeneralSettingsView 的 Form 保持一致，不使用 .formStyle(.grouped)：
-            // sheet 内嵌 grouped Form + EditButton 在部分 iOS 版本会在 present 时崩溃。
-            .navigationTitle("第三方音源")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-                ToolbarItem(placement: .navigation) {
-                    EditButton()
-                }
-            }
-            .sheet(isPresented: $showImportSheet) {
-                ThirdPartySourceImportSheet(mode: importMode)
-            }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: [
-                    UTType(filenameExtension: "js") ?? .javaScript,
-                    UTType(filenameExtension: "json") ?? .json,
-                    UTType(filenameExtension: "txt") ?? .plainText,
-                    .data,
-                    .item
-                ],
-                allowsMultipleSelection: false
-            ) { result in
-                do {
-                    guard let url = try result.get().first else { return }
-                    let sources = try ThirdPartySourceImportParser.parse(fileURL: url)
-                    store.addSources(sources.map { source in
-                        var updated = source
-                        updated.id = UUID().uuidString
-                        return updated
-                    })
-                } catch {
-                    errorMessage = error.localizedDescription
-                }
-            }
-            .sheet(item: $editingSource) { source in
-                ThirdPartySourceEditorSheet(source: source)
-            }
-            .alert("导入失败", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
-                Button("好", role: .cancel) {}
-            } message: {
-                Text(errorMessage ?? "")
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 480, minHeight: 520)
-        #endif
+        .navigationTitle("第三方音源")
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showImportSheet) {
+            ThirdPartySourceImportSheet(mode: importMode)
+        }
+        // 只用具体 UTType：抽象类型（.item / .data）在 fileImporter 里会让页面构建时崩溃。
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [
+                UTType(filenameExtension: "js") ?? .javaScript,
+                UTType(filenameExtension: "json") ?? .json,
+                UTType(filenameExtension: "txt") ?? .plainText
+            ],
+            allowsMultipleSelection: false
+        ) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let sources = try ThirdPartySourceImportParser.parse(fileURL: url)
+                store.addSources(sources.map { source in
+                    var updated = source
+                    updated.id = UUID().uuidString
+                    return updated
+                })
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        .sheet(item: $editingSource) { source in
+            ThirdPartySourceEditorSheet(source: source)
+        }
+        .alert("导入失败", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(errorMessage ?? "")
+        }
     }
 }
 
@@ -231,26 +199,34 @@ private struct ThirdPartySourceRow: View {
     @ObservedObject private var store = ThirdPartySourceStore.shared
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(source.name.isEmpty ? "未命名音源" : source.name)
-                    .font(.body)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(source.name.isEmpty ? "未命名音源" : source.name)
+                        .font(.body)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: Binding(
+                    get: { source.enabled },
+                    set: { store.updateEnabled(id: source.id, enabled: $0) }
+                ))
+                .labelsHidden()
             }
-            Spacer()
-            Button(action: onEdit) {
-                Image(systemName: "pencil.circle")
-                    .font(.title3)
+            HStack(spacing: 16) {
+                Button("编辑", action: onEdit)
+                Button("上移") { store.moveSource(id: source.id, by: -1) }
+                Button("下移") { store.moveSource(id: source.id, by: 1) }
+                Spacer()
+                Button("删除", role: .destructive) {
+                    store.removeSource(id: source.id)
+                }
             }
-            .buttonStyle(.borderless)
-            Toggle("", isOn: Binding(
-                get: { source.enabled },
-                set: { store.updateEnabled(id: source.id, enabled: $0) }
-            ))
-            .labelsHidden()
+            .font(.caption)
         }
+        .padding(.vertical, 2)
     }
 
     private var subtitle: String {
@@ -282,7 +258,7 @@ private struct ThirdPartySourceImportSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 switch mode {
                 case .paste:
                     Section {
@@ -305,11 +281,10 @@ private struct ThirdPartySourceImportSheet: View {
                     } footer: {
                         Text("支持返回音源 JSON / 配置 / JS 脚本的任意链接。")
                     }
-                default:
+                case .file:
                     EmptyView()
                 }
             }
-            .formStyle(.grouped)
             .navigationTitle(mode.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -408,7 +383,7 @@ private struct ThirdPartySourceEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            List {
                 Section("基本信息") {
                     TextField("音源名称", text: $name)
                     Picker("类型", selection: $kind) {
@@ -471,7 +446,6 @@ private struct ThirdPartySourceEditorSheet: View {
                     Text("常用：Cookie、Referer、apiKeys（逗号分隔的密钥池，对应模板中的 {apiKey}）。")
                 }
             }
-            .formStyle(.grouped)
             .navigationTitle(sourceID == nil ? "新建音源" : "编辑音源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
