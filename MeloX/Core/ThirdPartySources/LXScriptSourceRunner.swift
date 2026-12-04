@@ -235,7 +235,10 @@ final class MeloXLXScriptBridge: NSObject, MeloXLXScriptBridgeExports {
 
     init(runtimeQueue: DispatchQueue, source: ThirdPartySource, script: String) {
         self.runtimeQueue = runtimeQueue
-        self.version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
+        // 严格对齐 Beans：LX 脚本生态以 1.6.5.x 为版本基准，脚本普遍用 lx.version
+        // 判断兼容性并决定注册哪些解析入口/走哪条 API 分支。绝不能把 MeloX 自己的
+        // App 版本号（2.0）传给脚本，否则脚本会判定版本不兼容导致全部音源失效。
+        self.version = "1.6.5.1"
         self.currentScriptInfo = [
             "name": source.name,
             "version": source.headers["version"] ?? "",
@@ -518,29 +521,6 @@ final class MeloXLXScriptRuntime {
                         });
                     };
                 }
-                // JavaScriptCore 不提供浏览器定时器，部分 LX 脚本（如 iKun 系列）
-                // 直接调用 setTimeout/setInterval，缺失时会 reject:
-                // "Can't find variable: setTimeout"。这里补最小异步 polyfill。
-                if (typeof globalThis.setTimeout !== 'function') {
-                    globalThis.setTimeout = function(fn, delay) {
-                        var args = Array.prototype.slice.call(arguments, 2);
-                        Promise.resolve().then(function() {
-                            if (typeof fn === 'function') { fn.apply(globalThis, args); }
-                        });
-                        return 0;
-                    };
-                }
-                if (typeof globalThis.clearTimeout !== 'function') {
-                    globalThis.clearTimeout = function() {};
-                }
-                if (typeof globalThis.setInterval !== 'function') {
-                    globalThis.setInterval = function(fn, delay) {
-                        return globalThis.setTimeout(fn, delay);
-                    };
-                }
-                if (typeof globalThis.clearInterval !== 'function') {
-                    globalThis.clearInterval = function() {};
-                }
                 if (!JSON.__meloxOriginalParse) {
                     JSON.__meloxOriginalParse = JSON.parse;
                     JSON.parse = function(value) {
@@ -746,20 +726,12 @@ final class LXScriptSourceRunner {
         ]
         guard let raw = runtime?.invokeRequest(payload: payload) else { return nil }
         guard let urlString = extractURLString(from: raw),
-              let url = URL(string: urlString) else {
-            return nil
-        }
-        if let host = url.host?.lowercased(), excludedHosts.contains(host) {
-            return nil
-        }
-        // 网易云试听片段路径含 jd-musicrep-ts（或 -ts/ 目录），只放出约 30 秒，
-        // 命中它等同"只能试听"。这类地址直接判为无效，让调度器继续尝试其他音源。
-        if isTrialSampleURL(url) {
-            ThirdPartySourceLog.trace("跳过试听片段：\(source.name) \(url.host ?? "") \(url.path)")
+              let url = URL(string: urlString),
+              let playable = playableURL(url, excludedHosts: excludedHosts) else {
             return nil
         }
         return ThirdPartySourceService.Resolved(
-            url: url,
+            url: playable,
             source: source.name,
             quality: ThirdPartyAudioQuality(sourceValue: quality) ?? .kb320
         )
@@ -917,10 +889,9 @@ final class LXScriptSourceRunner {
         return current
     }
 
-    /// 网易云试听片段识别：官方试听 CDN 路径含 jd-musicrep-ts。
-    /// 命中这类 URL 会让用户"只能试听 30 秒"，应判为无效继续尝试其他音源。
-    private func isTrialSampleURL(_ url: URL) -> Bool {
-        guard let host = url.host?.lowercased(), host.contains("126.net") else { return false }
-        return url.path.lowercased().contains("musicrep-ts")
+    private func playableURL(_ url: URL, excludedHosts: Set<String>) -> URL? {
+        guard let host = url.host?.lowercased(), !host.isEmpty else { return url }
+        if excludedHosts.contains(host) { return nil }
+        return url
     }
 }
