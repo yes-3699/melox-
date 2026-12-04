@@ -1,5 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - 设置页入口
 // 用 NavigationLink 而不是 Button + sheet：Form 里的 Section 对 sheet 支持不稳定，
@@ -45,11 +48,21 @@ struct ThirdPartySourceManagerView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = ThirdPartySourceStore.shared
 
+    /// 覆盖常见音源脚本扩展名；用具体类型而不是 .item/.data，避免 fileImporter 构建期崩溃。
+    private static let importContentTypes: [UTType] = {
+        var types = Set<UTType>([.text, .plainText, .json, .javaScript])
+        for ext in ["js", "json", "txt", "m3u", "m3u8", "yml", "yaml", "lx", "cfg", "conf"] {
+            if let type = UTType(filenameExtension: ext) { types.insert(type) }
+        }
+        return Array(types)
+    }()
+
     @State private var importMode: ThirdPartySourceImportMode = .paste
     @State private var showImportSheet = false
     @State private var showFileImporter = false
     @State private var editingSource: ThirdPartySource?
     @State private var errorMessage: String?
+    @State private var diagnosticLines: [String] = []
 
     var body: some View {
         List {
@@ -117,7 +130,39 @@ struct ThirdPartySourceManagerView: View {
                     Label("手动新建音源", systemImage: "plus.square")
                 }
             }
+
+            Section {
+                if diagnosticLines.isEmpty {
+                    Text("暂无解析记录。导入音源后播放一首 VIP / 无版权歌曲，再回到这里查看。")
+                        .foregroundStyle(.secondary)
+                        .font(.footnote)
+                } else {
+                    ForEach(Array(diagnosticLines.suffix(40)), id: \.self) { line in
+                        Text(line)
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                }
+                HStack {
+                    Button("清空日志") {
+                        ThirdPartySourceLog.clear()
+                        diagnosticLines = []
+                    }
+                    Spacer()
+                    #if canImport(UIKit)
+                    Button("复制日志") {
+                        UIPasteboard.general.string = ThirdPartySourceLog.recentLines.joined(separator: "\n")
+                    }
+                    #endif
+                }
+                .font(.footnote)
+            } header: {
+                Text("诊断日志")
+            } footer: {
+                Text("这里记录了音源解析过程。排查问题时请播放一首受限歌曲后回来复制日志发我。")
+            }
         }
+        .onAppear { diagnosticLines = ThirdPartySourceLog.recentLines }
         .navigationTitle("第三方音源")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showImportSheet) {
@@ -126,23 +171,30 @@ struct ThirdPartySourceManagerView: View {
         // 只用具体 UTType：抽象类型（.item / .data）在 fileImporter 里会让页面构建时崩溃。
         .fileImporter(
             isPresented: $showFileImporter,
-            allowedContentTypes: [
-                UTType(filenameExtension: "js") ?? .javaScript,
-                UTType(filenameExtension: "json") ?? .json,
-                UTType(filenameExtension: "txt") ?? .plainText
-            ],
+            allowedContentTypes: Self.importContentTypes,
             allowsMultipleSelection: false
         ) { result in
+            // 用户取消选择时 result 是 failure，不能当作「导入失败」弹窗。
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            // fileImporter 返回的是安全作用域 URL，不申请授权就无法读取，
+            // 这是「选了文件却没有任何反应 / 添加不进去」的根因。
+            let didGainAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didGainAccess { url.stopAccessingSecurityScopedResource() }
+            }
             do {
-                guard let url = try result.get().first else { return }
                 let sources = try ThirdPartySourceImportParser.parse(fileURL: url)
+                guard !sources.isEmpty else {
+                    errorMessage = "文件已读取，但没有识别到可用的音源配置"
+                    return
+                }
                 store.addSources(sources.map { source in
                     var updated = source
                     updated.id = UUID().uuidString
                     return updated
                 })
             } catch {
-                errorMessage = error.localizedDescription
+                errorMessage = "读取或解析文件失败：\(error.localizedDescription)"
             }
         }
         .sheet(item: $editingSource) { source in
@@ -270,7 +322,7 @@ private struct ThirdPartySourceImportSheet: View {
                     } header: {
                         Text("音源 JSON 配置或 JS 脚本")
                     } footer: {
-                        Text("支持：JSON 音源配置、SERVER_SCRIPT_CONFIG / module.exports 片段、带 @name 注释头的 URL 模板、完整 LX Music / BakaMusic 风格脚本。")
+                        Text("粘贴脚本或 JSON 内容本身。支持：完整 LX / BakaMusic 风格 JS 脚本、JSON 音源配置、SERVER_SCRIPT_CONFIG 片段。如果是 http(s) 订阅链接，请切换到「远程 URL」再导入。")
                     }
                 case .url:
                     Section {

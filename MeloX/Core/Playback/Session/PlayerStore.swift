@@ -1216,6 +1216,7 @@ final class PlayerStore {
     ) async throws -> PlaybackSource {
         let store = ThirdPartySourceStore.shared
         let thirdPartyActive = store.hasEnabledSources && store.playbackMode != .off
+        ThirdPartySourceLog.trace("播放解析：\(song.name) 模式=\(store.playbackMode.rawValue) 已启用音源=\(store.enabledSources.count)")
 
         if thirdPartyActive, store.playbackMode == .prefer {
             if let source = await thirdPartyPlaybackSource(for: song) {
@@ -1237,9 +1238,11 @@ final class PlayerStore {
                 throw CancellationError()
             }
             if thirdPartyActive {
+                ThirdPartySourceLog.trace("官方解析失败（\(error.localizedDescription)），转入第三方兜底：\(song.name)")
                 if let source = await thirdPartyPlaybackSource(for: song) {
                     return source
                 }
+                ThirdPartySourceLog.trace("第三方兜底未命中，回退官方试听：\(song.name)")
                 // 第三方也未命中：回退官方原始来源（允许试听），避免比原行为更差。
                 return try await playbackSourceRetryingTransientFailure(
                     for: song,
@@ -1262,7 +1265,7 @@ final class PlayerStore {
             excludedHosts: thirdPartyFailedHostsBySong[song.id] ?? []
         )
         guard let resolved else { return nil }
-        ThirdPartySourceLog.logger.info("第三方音源兜底命中：\(resolved.source)")
+        ThirdPartySourceLog.trace("第三方兜底命中：\(resolved.source)")
         return PlaybackSource(
             url: resolved.url,
             bitrate: nil,

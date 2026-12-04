@@ -417,7 +417,10 @@ final class NeteaseAPI {
         } catch {
             // YesPlayMusic 在未登录时使用网易云官方外链。iOS 先尝试上面的
             // HTTPS 化原始音源，仅在失败时保留这个官方兜底，避免静默卡在 00:00。
-            guard settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            // 关键：第三方音源接管时（allowTrial == false）绝不能返回这个外链，
+            // 它会把「无版权 / 仅试听」错误吞掉，导致播放链路永远进不到第三方兜底分支。
+            guard allowTrial,
+                  settings.cookie.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                   let url = URL(string: "https://music.163.com/song/media/outer/url?id=\(id)") else {
                 throw error
             }

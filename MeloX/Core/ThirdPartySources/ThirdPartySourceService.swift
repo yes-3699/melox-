@@ -43,8 +43,9 @@ enum ThirdPartySourceService {
         guard hasSongIdentity, neteaseID > 0 else { return nil }
 
         let sources = ThirdPartySourceStore.shared.enabledSources
+        ThirdPartySourceLog.trace("解析开始：\(name) ID=\(neteaseID) 启用音源=\(sources.count)")
         guard !sources.isEmpty else {
-            ThirdPartySourceLog.logger.debug("没有启用的第三方音源")
+            ThirdPartySourceLog.trace("没有启用的第三方音源")
             return nil
         }
 
@@ -82,10 +83,12 @@ enum ThirdPartySourceService {
             }
             for await result in group {
                 if let result {
+                    ThirdPartySourceLog.trace("命中音源：\(result.source) \(safeURLSummary(result.url))")
                     group.cancelAll()
                     return result
                 }
             }
+            ThirdPartySourceLog.trace("全部音源未命中：\(name)")
             return nil
         }
     }
@@ -219,28 +222,28 @@ enum ThirdPartySourceService {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
-            ThirdPartySourceLog.logger.debug("第三方音源请求失败：\(source.name)\(fullKeyLabel) \(error.localizedDescription)")
+            ThirdPartySourceLog.trace("请求失败：\(source.name)\(fullKeyLabel) \(error.localizedDescription)")
             return nil
         }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            ThirdPartySourceLog.logger.debug("第三方音源 HTTP 失败：\(source.name)\(fullKeyLabel) 状态=\(status)")
+            ThirdPartySourceLog.trace("HTTP \(status)：\(source.name)\(fullKeyLabel)")
             return nil
         }
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            ThirdPartySourceLog.logger.debug("第三方音源响应格式错误：\(source.name)\(fullKeyLabel)")
+            ThirdPartySourceLog.trace("响应格式错误：\(source.name)\(fullKeyLabel)")
             return nil
         }
         if let code = responseCode(from: obj), code != 0 && code != 200 {
             let message = obj["message"] as? String ?? obj["msg"] as? String ?? "code=\(code)"
-            ThirdPartySourceLog.logger.debug("第三方音源返回失败：\(source.name)\(fullKeyLabel) \(message)")
+            ThirdPartySourceLog.trace("接口返回失败：\(source.name)\(fullKeyLabel) \(message)")
             return nil
         }
         guard let value = valueAtAnyPath(obj, source.urlPath),
               let resolvedURL = value as? String, !resolvedURL.isEmpty,
               let rawPlayURL = URL(string: resolvedURL),
               let playURL = playablePlaybackURL(from: rawPlayURL, source: source, keyLabel: fullKeyLabel, excludedHosts: excludedHosts) else {
-            ThirdPartySourceLog.logger.debug("第三方音源响应中没有播放地址：\(source.name)\(fullKeyLabel)")
+            ThirdPartySourceLog.trace("响应无播放地址：\(source.name)\(fullKeyLabel) 路径=\(source.urlPath)")
             return nil
         }
         if rawPlayURL != playURL {
@@ -334,10 +337,11 @@ enum ThirdPartySourceService {
                 quality: quality,
                 excludedHosts: excludedHosts
             ) {
-                ThirdPartySourceLog.logger.info("脚本音源命中：\(source.name) 音质=\(quality)")
+                ThirdPartySourceLog.trace("脚本音源命中：\(source.name) 音质=\(quality)")
                 return resolved
             }
         }
+        ThirdPartySourceLog.trace("脚本音源未返回播放地址：\(source.name)")
         return nil
     }
 

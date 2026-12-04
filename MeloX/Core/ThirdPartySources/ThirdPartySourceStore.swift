@@ -184,12 +184,36 @@ enum ThirdPartyAudioQuality: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-// MARK: - 音源日志
+// MARK: - 音源日志（同时落盘到 UserDefaults，便于 LiveContainer 内自助诊断）
 enum ThirdPartySourceLog {
     static let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "MeloX",
         category: "ThirdPartySource"
     )
+
+    private static let diagnosticKey = "melox.thirdParty.diagnosticLog"
+    private static let maxLines = 80
+
+    /// 关键节点的诊断日志。UserDefaults 线程安全，App 崩溃后仍保留。
+    static func trace(_ message: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        let line = "\(formatter.string(from: Date())) \(message)"
+        var lines = UserDefaults.standard.stringArray(forKey: diagnosticKey) ?? []
+        lines.append(line)
+        if lines.count > maxLines {
+            lines = Array(lines.suffix(maxLines))
+        }
+        UserDefaults.standard.set(lines, forKey: diagnosticKey)
+    }
+
+    static var recentLines: [String] {
+        UserDefaults.standard.stringArray(forKey: diagnosticKey) ?? []
+    }
+
+    static func clear() {
+        UserDefaults.standard.removeObject(forKey: diagnosticKey)
+    }
 }
 
 // MARK: - 第三方音源管理（只保存用户导入的音源配置）
