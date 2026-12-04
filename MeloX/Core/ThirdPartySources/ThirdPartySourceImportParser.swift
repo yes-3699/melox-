@@ -25,15 +25,16 @@ enum ThirdPartySourceImportParser {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ThirdPartySourceImportError.empty }
 
-        if let jsonSources = parseJSON(trimmed, fallbackName: fallbackName), !jsonSources.isEmpty {
-            return unique(jsonSources)
-        }
-        // 完整 LX 脚本内可能包含 SERVER_SCRIPT_CONFIG 或 module.exports，
-        // 此时应保留整份可执行脚本而不是只导入内嵌的 API 配置。
+        // 完整 LX 脚本内可能包含 SERVER_SCRIPT_CONFIG 或 module.exports 等内嵌 JSON，
+        // 必须先按整份可执行脚本导入；否则 parseJSON 会把脚本里的一段 JSON 误当成
+        // URL 模板配置，导入成模板源去请求无效地址（典型表现：.js 源却报 HTTP 404）。
         if isLXScript(trimmed),
            let scriptSources = parseLooseScript(trimmed, fallbackName: fallbackName),
            !scriptSources.isEmpty {
             return unique(scriptSources)
+        }
+        if let jsonSources = parseJSON(trimmed, fallbackName: fallbackName), !jsonSources.isEmpty {
+            return unique(jsonSources)
         }
         if let scriptSources = parseScript(trimmed, fallbackName: fallbackName), !scriptSources.isEmpty {
             return unique(scriptSources)

@@ -43,7 +43,12 @@ enum ThirdPartySourceService {
         guard hasSongIdentity, neteaseID > 0 else { return nil }
 
         let sources = ThirdPartySourceStore.shared.enabledSources
-        ThirdPartySourceLog.trace("解析开始：\(name) ID=\(neteaseID) 启用音源=\(sources.count)")
+        let sourceSummary = sources.map { source -> String in
+            let hasScript = source.script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+            let type = hasScript ? "脚本" : (source.template.isEmpty ? "空" : "模板")
+            return "\(source.name)[\(type)]"
+        }.joined(separator: "、")
+        ThirdPartySourceLog.trace("解析开始：\(name) ID=\(neteaseID) 启用音源=\(sources.count) 明细=\(sourceSummary)")
         guard !sources.isEmpty else {
             ThirdPartySourceLog.trace("没有启用的第三方音源")
             return nil
@@ -227,7 +232,7 @@ enum ThirdPartySourceService {
         }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
-            ThirdPartySourceLog.trace("HTTP \(status)：\(source.name)\(fullKeyLabel)")
+            ThirdPartySourceLog.trace("HTTP \(status)：\(source.name)\(fullKeyLabel) 域名=\(url.host ?? "?")（模板源）")
             return nil
         }
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
