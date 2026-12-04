@@ -22,6 +22,9 @@ struct MeloXApp: App {
     @State private var isLowPowerModeEnabled = ProcessInfo.processInfo.isLowPowerModeEnabled
 
     init() {
+        // 崩溃捕获必须最先安装：LiveContainer 等环境无法从系统「分析数据」读取
+        // guest App 的崩溃日志，捕获后可在设置页直接查看堆栈。
+        MeloXCrashReporter.install()
         let settings = AppSettings()
         #if DEBUG && targetEnvironment(simulator)
         if MeloXDesignPreview.isEnabled {

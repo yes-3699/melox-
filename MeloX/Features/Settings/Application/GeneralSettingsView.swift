@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct GeneralSettingsView: View {
     @Environment(AppSettings.self) private var settings
@@ -7,6 +10,24 @@ struct GeneralSettingsView: View {
         @Bindable var settings = settings
 
         Form {
+            #if os(iOS) && !DEBUG
+            if let crashLog = MeloXCrashReporter.storedLog, !crashLog.isEmpty {
+                Section {
+                    Text(crashLog)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textSelection(.enabled)
+                    Button("复制崩溃日志") {
+                        UIPasteboard.general.string = crashLog
+                    }
+                    Button("清除", role: .destructive) {
+                        MeloXCrashReporter.clear()
+                    }
+                } header: {
+                    Text("上次崩溃日志（发给我可定位问题）")
+                }
+            }
+            #endif
+
             Section {
                 Picker(
                     "ui.settings.language.picker",
