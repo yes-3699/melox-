@@ -889,9 +889,20 @@ final class LXScriptSourceRunner {
         return current
     }
 
+    /// 对齐 Melodia 的 isTrialPlayUrl：网易云试听片段 CDN 路径含 musicrep-ts，
+    /// 只放出约 30 秒。命中后返回 nil，让调度器继续尝试下一个音源/音质，
+    /// 全部失败时再由 PlayerStore 兜底返回官方链接，避免"命中试听片段就只放 30 秒"。
+    private func isTrialPlayURL(_ url: URL) -> Bool {
+        url.absoluteString.localizedCaseInsensitiveContains("musicrep-ts")
+    }
+
     private func playableURL(_ url: URL, excludedHosts: Set<String>) -> URL? {
         guard let host = url.host?.lowercased(), !host.isEmpty else { return url }
         if excludedHosts.contains(host) { return nil }
+        if isTrialPlayURL(url) {
+            ThirdPartySourceLog.trace("跳过试听片段：\(host) \(url.path)")
+            return nil
+        }
         return url
     }
 }
