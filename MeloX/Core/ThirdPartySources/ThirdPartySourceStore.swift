@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import OSLog
 
 // MARK: - 第三方音源模型（自 Beans Music 移植）

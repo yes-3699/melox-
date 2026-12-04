@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 // MARK: - 第三方音源解析调度服务（自 Beans Music 移植，MeloX 为网易云单平台客户端）
 // 入口：并发尝试用户导入且启用的音源（脚本音源 + URL 模板音源），最快命中即返回。

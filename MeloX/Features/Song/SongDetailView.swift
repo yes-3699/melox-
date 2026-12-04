@@ -298,18 +298,19 @@ struct SongDetailView: View {
             .prefix(5)
         guard !artistsNeedingAvatar.isEmpty else { return }
 
-        await withTaskGroup(of: (Int, URL?).self) { group in
-            for artist in artistsNeedingAvatar {
-                group.addTask {
-                    let headInfo = try? await api.artistHeadInfo(id: artist.id)
-                    return (artist.id, headInfo?.avatarURL)
+        // NeteaseAPI 是 @MainActor，不能在 Sendable 任务组闭包里捕获。
+        // 这里最多 5 个请求，顺序执行即可，也避免 Swift 6 的 actor 隔离错误。
+        for artist in artistsNeedingAvatar {
+            guard !Task.isCancelled else { return }
+            do {
+                let headInfo = try await api.artistHeadInfo(id: artist.id)
+                if let url = headInfo?.avatarURL {
+                    artistAvatars[artist.id] = url
                 }
-            }
-            for await (artistID, url) in group {
-                guard !Task.isCancelled else { return }
-                if let url {
-                    artistAvatars[artistID] = url
-                }
+            } catch is CancellationError {
+                return
+            } catch {
+                // 头像加载失败不影响页面主体，忽略即可。
             }
         }
     }

@@ -147,7 +147,7 @@ struct ThirdPartySourceManagerSheet: View {
                 allowsMultipleSelection: false
             ) { result in
                 do {
-                    let url = try result.get().first
+                    guard let url = try result.get().first else { return }
                     let sources = try ThirdPartySourceImportParser.parse(fileURL: url)
                     store.addSources(sources.map { source in
                         var updated = source
