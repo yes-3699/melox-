@@ -8,33 +8,38 @@ struct ThirdPartySourceSettingsSection: View {
     @State private var showManager = false
 
     var body: some View {
-        Section {
-            Picker("第三方音源", selection: Binding(
-                get: { store.playbackMode },
-                set: { store.playbackMode = $0 }
-            )) {
-                ForEach(ThirdPartyPlaybackMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+        // 注意：.sheet 不能直接挂在 Section 上——Section 在 Form/List 中会被
+        // 特殊处理，modifier 包装后 SwiftUI 可能找不到有效的宿主来 present，
+        // 点击按钮时会直接崩溃。用 Group 把 Section 包起来，sheet 挂在外层。
+        Group {
+            Section {
+                Picker("第三方音源", selection: Binding(
+                    get: { store.playbackMode },
+                    set: { store.playbackMode = $0 }
+                )) {
+                    ForEach(ThirdPartyPlaybackMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
                 }
-            }
 
-            Button {
-                showManager = true
-            } label: {
-                HStack {
-                    Text("管理 / 导入音源")
-                    Spacer()
-                    Text("\(store.enabledSources.count) 个启用")
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                Button {
+                    showManager = true
+                } label: {
+                    HStack {
+                        Text("管理 / 导入音源")
+                        Spacer()
+                        Text("\(store.enabledSources.count) 个启用")
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
                 }
+            } header: {
+                Text("第三方音源")
+            } footer: {
+                Text("支持导入 LX Music / BakaMusic 风格的 JS 音源脚本或 URL 模板音源，用于播放失败、仅试听或 VIP 受限歌曲的兜底播放。")
             }
-        } header: {
-            Text("第三方音源")
-        } footer: {
-            Text("支持导入 LX Music / BakaMusic 风格的 JS 音源脚本或 URL 模板音源，用于播放失败、仅试听或 VIP 受限歌曲的兜底播放。")
         }
         .sheet(isPresented: $showManager) {
             ThirdPartySourceManagerSheet()
@@ -87,12 +92,21 @@ struct ThirdPartySourceManagerSheet: View {
                         }
                     }
                     .onDelete { offsets in
-                        for index in offsets {
-                            store.removeSource(id: store.sources[index].id)
+                        // 先收集 id 再删除：边遍历边删会导致索引越界崩溃。
+                        let ids = offsets.compactMap { index in
+                            store.sources.indices.contains(index) ? store.sources[index].id : nil
+                        }
+                        for id in ids {
+                            store.removeSource(id: id)
                         }
                     }
                     .onMove { indices, target in
-                        store.sources.move(fromOffsets: indices, toOffset: target)
+                        // 走 store 的安全方法，不直接改 @Published 数组。
+                        guard let from = indices.first, let source = store.sources.indices.contains(from) ? store.sources[from] : nil else {
+                            return
+                        }
+                        let destination = max(0, min(target - (target > from ? 1 : 0), store.sources.count - 1))
+                        store.moveSource(id: source.id, by: destination - from)
                     }
                 } header: {
                     Text("音源列表（\(store.sources.count)）")
@@ -121,14 +135,15 @@ struct ThirdPartySourceManagerSheet: View {
                     }
                 }
             }
-            .formStyle(.grouped)
+            // 与 GeneralSettingsView 的 Form 保持一致，不使用 .formStyle(.grouped)：
+            // sheet 内嵌 grouped Form + EditButton 在部分 iOS 版本会在 present 时崩溃。
             .navigationTitle("第三方音源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .navigation) {
                     EditButton()
                 }
             }
