@@ -1,0 +1,83 @@
+name: Build MeloX IPA (third-party sources) / 手动构建 MeloX IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-melox-ipa-manual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build unsigned iOS IPA / 构建未签名 iOS IPA
+    # GitHub 官方托管镜像，自带 Xcode 27（含已安装的 27.1，需显式选择）。
+    # 若账号无法使用该标签，可将下一行临时改为 macos-26。
+    runs-on: xcode-27
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout / 检出代码
+        uses: actions/checkout@v6
+
+      - name: Select Xcode 27.1 and verify SDK / 选择 Xcode 27.1 并校验 SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          XCODE_APP=""
+          # 托管镜像默认可能仍指向 Xcode 27.0；优先显式选择 27.1。
+          for candidate in \
+            /Applications/Xcode_27.1.app \
+            /Applications/Xcode_27.1.0.app \
+            /Applications/Xcode.app; do
+            if [[ -d "${candidate}" ]]; then
+              XCODE_APP="${candidate}"
+              break
+            fi
+          done
+
+          if [[ -z "${XCODE_APP}" ]]; then
+            echo "::error::No supported Xcode installation found / 找不到可用的 Xcode"
+            exit 1
+          fi
+
+          sudo xcode-select -s "${XCODE_APP}/Contents/Developer"
+          xcodebuild -version
+
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iPhoneOS SDK: ${SDK_VERSION}"
+          IFS=. read -r SDK_MAJOR SDK_MINOR _ <<< "${SDK_VERSION}"
+          if (( SDK_MAJOR < 27 || (SDK_MAJOR == 27 && ${SDK_MINOR:-0} < 1) )); then
+            echo "::error::iOS 27.1 SDK or later is required; found ${SDK_VERSION} / 需要 iOS 27.1 或更高版本 SDK"
+            exit 1
+          fi
+
+      - name: Build unsigned IPA / 构建未签名 IPA
+        shell: bash
+        run: bash build_ios_unsigned.sh
+
+      - name: Verify IPA / 校验 IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          IPA="build/MeloX-iOS-unsigned.ipa"
+          if [[ ! -f "${IPA}" ]]; then
+            echo "::error::IPA not found / 找不到 IPA"
+            exit 1
+          fi
+          unzip -tq "${IPA}"
+          ls -lh "${IPA}"
+
+      - name: Upload IPA / 上传 IPA 产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: MeloX-ThirdPartySources-IPA
+          path: |
+            build/MeloX-iOS-unsigned.ipa
+            build/ReleaseNotes.json
+            build/ReleaseNotes.md
+          if-no-files-found: error
+          retention-days: 30
