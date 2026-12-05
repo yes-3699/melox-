@@ -55,6 +55,22 @@ enum ThirdPartySourceImportParser {
             ?? String(data: data, encoding: .unicode)
         guard let text else { throw ThirdPartySourceImportError.unsupported }
         let fallbackName = fileURL.deletingPathExtension().lastPathComponent
+
+        // 对齐 Melodia LxArchiveReader：单个 .js 文件无条件整份当作脚本执行，
+        // 不靠内容特征猜测。否则脚本内嵌的 API 地址会被 parseScript/parseJSON
+        // 抽成 URL 模板源，导致脚本从未执行、请求无效地址全部 404。
+        if fileURL.pathExtension.lowercased() == "js" {
+            return [ThirdPartySource(
+                name: fallbackName,
+                kind: "script",
+                template: "",
+                urlPath: "url",
+                headers: [:],
+                quality: "320k",
+                script: text,
+                enabled: true
+            )]
+        }
         return try parse(text: text, fallbackName: fallbackName)
     }
 
@@ -270,7 +286,13 @@ enum ThirdPartySourceImportParser {
     }
 
     private static func isLXScript(_ text: String) -> Bool {
-        let markers = [
+        // 合法 JSON（对象/数组）不是可执行脚本，交给 parseJSON 处理，避免误伤纯配置导入。
+        if let data = text.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data)) != nil {
+            return false
+        }
+        // 强特征：明确的 LX 脚本运行时代码。
+        let strong = [
             "globalThis.lx",
             "globalThis['lx']",
             "globalThis[\"lx\"]",
@@ -278,9 +300,18 @@ enum ThirdPartySourceImportParser {
             "EVENT_NAMES['request']",
             "EVENT_NAMES[\"request\"]",
             "on(EVENT_NAMES",
-            "lx.request"
+            "lx.request",
+            "lx.on(",
+            "getMusicUrl",
+            "musicUrl("
         ]
-        return markers.contains { text.contains($0) }
+        if strong.contains(where: { text.contains($0) }) { return true }
+        // 弱组合：JS 语法 + 音源 API 关键词，覆盖压缩/变体写法。
+        // 对齐 Melodia：只要是完整脚本全文，就整份当脚本执行，不抽取内嵌 JSON 当模板。
+        let jsSyntax = ["function", "var ", "let ", "const ", "=>", "module.exports", "export default"]
+        let audioAPI = ["musicUrl", "musicurl", "songmid", "urlPath", "apiUrl", "http://", "https://"]
+        return jsSyntax.contains(where: { text.contains($0) })
+            && audioAPI.contains(where: { text.contains($0) })
     }
 
     private static func extractHeaderName(_ text: String) -> String? {
