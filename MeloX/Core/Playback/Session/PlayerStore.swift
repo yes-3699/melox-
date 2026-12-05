@@ -633,6 +633,17 @@ final class PlayerStore {
         onListenTogetherTransport?(shouldPlay ? .play : .pause, currentSong?.id)
     }
 
+    /// 外部中断恢复专用：只恢复出声，不改用户意图、不清恢复保护窗。
+    /// 不 reload、不 seek，从被中断处继续。
+#if os(iOS)
+    private func resumeFromInterruption() {
+        currentLoadShouldAutoplay = true
+        playbackIssue = nil
+        engine.play()
+        updateNowPlayingState()
+    }
+#endif
+
     func retry() async {
         guard currentSong != nil else { return }
         await loadCurrentSong(
@@ -1444,7 +1455,9 @@ final class PlayerStore {
         ) { [weak self] in
             guard let self, self.currentSong != nil else { return }
             // 不 reload、不 seek：从被中断的位置直接继续。
-            self.setLocalPlaybackIntent(true)
+            // 走独立方法而非 setLocalPlaybackIntent，避免其 onExplicitUserPlay
+            // 清掉控制器刚建立的「恢复出声保护窗」。
+            self.resumeFromInterruption()
         }
 #endif
         engine.onStateChanged = { [weak self] state in
@@ -1540,11 +1553,14 @@ final class PlayerStore {
             return
         }
         // 通知控制器前 isPlaying 仍为 true，让它记录「中断前正在播放」。
+        // 返回 true 表示处于「恢复出声后的保护窗」，这次 began 是视频退出的假中断，
+        // 此时不暂停，避免刚恢复播放又被掐掉。
 #if os(iOS)
-        interruptionResumeController.onAudioInterruptionBegan(
+        let ignoredByResumeGuard = interruptionResumeController.onAudioInterruptionBegan(
             routeDisconnected: event.routeDisconnected,
             songID: currentSong?.id
         )
+        if ignoredByResumeGuard { return }
 #endif
         shouldResumeAfterInterruption =
             !event.routeDisconnected && isPlaying
