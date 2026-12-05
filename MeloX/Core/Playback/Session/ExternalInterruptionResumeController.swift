@@ -78,7 +78,10 @@ final class ExternalInterruptionResumeController {
            Date().timeIntervalSince(lastUserPauseAt) < Self.pauseGracePeriod {
             return
         }
-        guard isCurrentlyPlaying else { return }
+        // 不用 isCurrentlyPlaying 做硬门槛：恢复播放后引擎状态仍在切换，
+        // 连续中断（短视频连播）到达时该标志可能暂时为 false，
+        // 若据此忽略就会造成「恢复两三秒后彻底不再恢复」。
+        // 用户意图为 playing 就足以判定这是外部打断。
         activeSession = InterruptionSession(songID: songID, startedAt: Date())
         debounceTask?.cancel()
         debounceTask = nil

@@ -106,6 +106,10 @@ struct PlaybackSettingsView: View {
         .onChange(of: settings.playerVolumeControlMode) {
             player.applyVolumeControlMode()
         }
+        .onChange(of: settings.resumeAfterExternalInterruption) {
+            // 立即同步到打断恢复控制器，无需重启播放。
+            player.applyBackgroundAudioMixPolicy()
+        }
     }
 
     private func qualityBinding(forCellularData isCellular: Bool) -> Binding<MusicQuality> {

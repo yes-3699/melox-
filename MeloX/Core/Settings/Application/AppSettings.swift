@@ -13,7 +13,7 @@ final class AppSettings {
     static let defaultPlayerBackgroundBeatEffectsEnabled = false
     static let defaultBeatNetDebugEnabled = false
     static let defaultAlwaysMixesWithOtherApps = false
-    static let defaultResumeAfterExternalInterruption = true
+    static let defaultResumeAfterExternalInterruption = false
     static let defaultStartsHeartModeOnLaunch = false
     static let defaultRecognizesClipboardLinksOnLaunch = false
     static let defaultSystemNowPlayingLyricsEnabled = true
