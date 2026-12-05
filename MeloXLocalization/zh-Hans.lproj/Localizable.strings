@@ -336,6 +336,7 @@
 "ui.settings.background_mix.keywords" = "混音|后台|同时播放|控制中心|锁屏|游戏";
 "ui.settings.background_mix.always.title" = "混合播放";
 "ui.settings.background_mix.always.subtitle" = "与其他应用的声音同时播放";
+"ui.settings.playback.resume_after_external_interruption" = "外部音视频停止后自动恢复";
 "ui.settings.catalog.features.title" = "功能模块";
 "ui.settings.catalog.features.subtitle" = "启用或停用播客、下载、云盘与最近播放";
 "ui.settings.catalog.features.keywords" = "开关|隐藏|播客|广播|下载|云盘|最近播放|播放记录";

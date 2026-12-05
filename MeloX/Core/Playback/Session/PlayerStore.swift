@@ -205,6 +205,10 @@ final class PlayerStore {
 
     @ObservationIgnored
     private var shouldResumeAfterInterruption = false
+#if os(iOS)
+    /// 对齐 Melodia：外部音视频停止后自动恢复，带防抖与防误恢复。
+    private let interruptionResumeController = ExternalInterruptionResumeController()
+#endif
 
     @ObservationIgnored
     private var lastPersistedSecond = -1
@@ -609,6 +613,14 @@ final class PlayerStore {
     }
 
     private func setLocalPlaybackIntent(_ shouldPlay: Bool) {
+#if os(iOS)
+        // 区分「用户主动」与「系统打断」，避免把外部音频造成的暂停当成用户意图。
+        if shouldPlay {
+            interruptionResumeController.onExplicitUserPlay()
+        } else {
+            interruptionResumeController.onExplicitUserPause()
+        }
+#endif
         currentLoadShouldAutoplay = shouldPlay
         if shouldPlay {
             playbackIssue = nil
@@ -1113,6 +1125,10 @@ final class PlayerStore {
         queueChanged: Bool = false
     ) async {
         guard let song = playbackQueue.currentSong else { return }
+#if os(iOS)
+        // 等待恢复期间发生切歌则作废（对齐 Melodia onTrackTransition）。
+        interruptionResumeController.onTrackTransition(newSongID: song.id)
+#endif
         let formerSongID = currentSong?.id
         if song.id != formerSongID {
             playbackRecoveryAttempts = 0
@@ -1422,6 +1438,15 @@ final class PlayerStore {
     }
 
     private func bindEngine() {
+#if os(iOS)
+        interruptionResumeController.configure(
+            isEnabled: settings.resumeAfterExternalInterruption
+        ) { [weak self] in
+            guard let self, self.currentSong != nil else { return }
+            // 不 reload、不 seek：从被中断的位置直接继续。
+            self.setLocalPlaybackIntent(true)
+        }
+#endif
         engine.onStateChanged = { [weak self] state in
             guard let self else { return }
             switch state {
@@ -1451,6 +1476,9 @@ final class PlayerStore {
                 self.scheduleBeatAnalysisIfNeeded()
                 self.prepareAutoMixIfNeeded()
             }
+#if os(iOS)
+            self.interruptionResumeController.onIsPlayingChanged(state == .playing)
+#endif
             self.updateNowPlayingState()
         }
         engine.onPlaybackClockChanged = { [weak self] sample in
@@ -1478,11 +1506,20 @@ final class PlayerStore {
             self?.handleAudioInterruptionEnded(shouldResume: shouldResume)
         }
         engine.onOutputDeviceDisconnected = { [weak self] in
+#if os(iOS)
+            // 耳机拔出等路由断开：作废外部打断恢复等待（对齐 Melodia becomingNoisy）。
+            self?.interruptionResumeController.onExplicitUserPause()
+#endif
             self?.shouldResumeAfterInterruption = false
         }
     }
 
     func applyBackgroundAudioMixPolicy() {
+#if os(iOS)
+        interruptionResumeController.updateEnabled(
+            settings.resumeAfterExternalInterruption
+        )
+#endif
         AudioPlaybackSessionConfigurator.preferredMixMode =
             settings.alwaysMixesWithOtherApps
             ? .mixWithOthers
@@ -1502,18 +1539,25 @@ final class PlayerStore {
            !event.routeDisconnected, !event.wasSuspended {
             return
         }
+        // 通知控制器前 isPlaying 仍为 true，让它记录「中断前正在播放」。
+#if os(iOS)
+        interruptionResumeController.onAudioInterruptionBegan(
+            routeDisconnected: event.routeDisconnected,
+            songID: currentSong?.id
+        )
+#endif
         shouldResumeAfterInterruption =
             !event.routeDisconnected && isPlaying
         engine.pause()
     }
 
     private func handleAudioInterruptionEnded(shouldResume: Bool) {
-        // 不强依赖系统的 .shouldResume：.playback category 被视频类 App 中断时，
-        // 系统结束通知常不带该 option，导致中断结束后音乐停在暂停态。
-        // 中断开始时已用 shouldResumeAfterInterruption 记录「中断前是否在播放」；
-        // 路由断开（耳机拔出）时该标志为 false，不会误恢复。
-        _ = shouldResume
-        if shouldResumeAfterInterruption {
+        // 主动检测路径（对齐 Melodia）：不依赖系统 option，轮询外部音频是否停止。
+#if os(iOS)
+        interruptionResumeController.onAudioInterruptionEnded()
+#endif
+        // 系统明确给出 shouldResume 时走快速路径，立即恢复；控制器会因重新出声自动作废等待。
+        if shouldResume, shouldResumeAfterInterruption {
             engine.play()
         }
         shouldResumeAfterInterruption = false

@@ -13,6 +13,7 @@ final class AppSettings {
     static let defaultPlayerBackgroundBeatEffectsEnabled = false
     static let defaultBeatNetDebugEnabled = false
     static let defaultAlwaysMixesWithOtherApps = false
+    static let defaultResumeAfterExternalInterruption = true
     static let defaultStartsHeartModeOnLaunch = false
     static let defaultRecognizesClipboardLinksOnLaunch = false
     static let defaultSystemNowPlayingLyricsEnabled = true
@@ -170,6 +171,8 @@ final class AppSettings {
         static let beatNetDebugEnabled = "beatNetDebugEnabled"
         static let alwaysMixesWithOtherApps =
             "alwaysMixesWithOtherApps"
+        static let resumeAfterExternalInterruption =
+            "resumeAfterExternalInterruption"
         static let removedResumesPlaybackInMixWhenInterrupted =
             "resumesPlaybackInMixWhenInterrupted"
         static let playerBackgroundBlur = "playerBackgroundBlur"
@@ -760,6 +763,16 @@ final class AppSettings {
             defaults.set(
                 alwaysMixesWithOtherApps,
                 forKey: Key.alwaysMixesWithOtherApps
+            )
+        }
+    }
+
+    /// 外部音视频停止后，从中断处自动恢复播放（对齐 Melodia）。
+    var resumeAfterExternalInterruption: Bool {
+        didSet {
+            defaults.set(
+                resumeAfterExternalInterruption,
+                forKey: Key.resumeAfterExternalInterruption
             )
         }
     }
@@ -1469,6 +1482,9 @@ final class AppSettings {
         alwaysMixesWithOtherApps = defaults.object(
             forKey: Key.alwaysMixesWithOtherApps
         ) as? Bool ?? Self.defaultAlwaysMixesWithOtherApps
+        resumeAfterExternalInterruption = defaults.object(
+            forKey: Key.resumeAfterExternalInterruption
+        ) as? Bool ?? Self.defaultResumeAfterExternalInterruption
         defaults.removeObject(
             forKey: Key.removedResumesPlaybackInMixWhenInterrupted
         )
@@ -2035,6 +2051,8 @@ final class AppSettings {
             Self.defaultBeatNetDebugEnabled
         alwaysMixesWithOtherApps =
             Self.defaultAlwaysMixesWithOtherApps
+        resumeAfterExternalInterruption =
+            Self.defaultResumeAfterExternalInterruption
         playerBackgroundBlur = 90
         playerBackgroundSaturation =
             Self.defaultPlayerBackgroundSaturation

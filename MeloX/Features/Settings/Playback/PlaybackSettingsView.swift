@@ -88,6 +88,11 @@ struct PlaybackSettingsView: View {
                     "ui.settings.playback.previous_restarts",
                     isOn: $settings.previousRestartsCurrentSong
                 )
+
+                Toggle(
+                    "ui.settings.playback.resume_after_external_interruption",
+                    isOn: $settings.resumeAfterExternalInterruption
+                )
             } header: {
                 Text("ui.settings.playback.section.behavior")
             } footer: {
