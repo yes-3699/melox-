@@ -637,6 +637,7 @@ final class PlayerStore {
     /// 不 reload、不 seek，从被中断处继续。
 #if os(iOS)
     private func resumeFromInterruption() {
+        ThirdPartySourceLog.trace("[恢复诊断] resumeFromInterruption → engine.play（从中断处继续，不 reload）")
         currentLoadShouldAutoplay = true
         playbackIssue = nil
         engine.play()
@@ -1375,6 +1376,7 @@ final class PlayerStore {
     }
 
     private func handleEngineFailure(_ error: Error) async {
+        ThirdPartySourceLog.trace("[恢复诊断] PlayerStore.handleEngineFailure \(error.localizedDescription) isResolvingSource=\(isResolvingSource)")
         if isResolvingSource {
             return
         }
@@ -1550,8 +1552,10 @@ final class PlayerStore {
     ) {
         if AudioPlaybackSessionConfigurator.isApplyingConfiguration,
            !event.routeDisconnected, !event.wasSuspended {
+            ThirdPartySourceLog.trace("[恢复诊断] Began 被 isApplyingConfiguration 忽略")
             return
         }
+        ThirdPartySourceLog.trace("[恢复诊断] PlayerStore.handle中断BEGAN isPlaying=\(isPlaying)")
         // 通知控制器前 isPlaying 仍为 true，让它记录「中断前正在播放」。
         // 返回 true 表示处于「恢复出声后的保护窗」，这次 began 是视频退出的假中断，
         // 此时不暂停，避免刚恢复播放又被掐掉。
@@ -1568,12 +1572,14 @@ final class PlayerStore {
     }
 
     private func handleAudioInterruptionEnded(shouldResume: Bool) {
+        ThirdPartySourceLog.trace("[恢复诊断] PlayerStore.handle中断ENDED shouldResume=\(shouldResume) shouldResumeAfter=\(shouldResumeAfterInterruption)")
         // 主动检测路径（对齐 Melodia）：不依赖系统 option，轮询外部音频是否停止。
 #if os(iOS)
         interruptionResumeController.onAudioInterruptionEnded()
 #endif
         // 系统明确给出 shouldResume 时走快速路径，立即恢复；控制器会因重新出声自动作废等待。
         if shouldResume, shouldResumeAfterInterruption {
+            ThirdPartySourceLog.trace("[恢复诊断] 快速路径 engine.play（shouldResume=true）")
             engine.play()
         }
         shouldResumeAfterInterruption = false

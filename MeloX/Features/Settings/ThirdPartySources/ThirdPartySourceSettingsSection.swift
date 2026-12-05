@@ -195,7 +195,7 @@ struct ThirdPartySourceManagerView: View {
             } header: {
                 Text("诊断日志")
             } footer: {
-                Text("这里记录了音源解析过程。排查问题时请播放一首受限歌曲后回来复制日志发我。")
+                Text("这里记录音源解析与播放中断恢复过程。排查「切视频后不恢复/恢复又停」时，请复现后回来复制日志发我（含 [恢复诊断] 行）。")
             }
         }
         .onAppear { diagnosticLines = ThirdPartySourceLog.recentLines }

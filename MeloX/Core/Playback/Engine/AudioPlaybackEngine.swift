@@ -126,12 +126,16 @@ final class AudioPlaybackEngine {
 
     func play() {
         wantsPlayback = true
-        guard hasCurrentItem else { return }
+        guard hasCurrentItem else {
+            ThirdPartySourceLog.trace("[恢复诊断] engine.play 但 hasCurrentItem=false，忽略")
+            return
+        }
         do {
             try AudioPlaybackSessionConfigurator.activate()
             activeDeck.play()
             autoMixController.resumeIncomingIfNeeded()
             updateStateFromPlayer()
+            ThirdPartySourceLog.trace("[恢复诊断] engine.play → deck.state=\(activeDeck.state) rate=\(activeDeck.rate)")
         } catch { fail(with: AudioPlaybackError.audioSession(error)) }
     }
 
@@ -154,6 +158,7 @@ final class AudioPlaybackEngine {
         wantsPlayback = false
         autoMixController.pauseAll()
         updateStateFromPlayer()
+        ThirdPartySourceLog.trace("[恢复诊断] engine.pause（wantsPlayback=false）")
     }
 
     func seek(to seconds: TimeInterval) {
@@ -241,6 +246,7 @@ final class AudioPlaybackEngine {
         wantsPlayback = false
         autoMixController.pauseAll()
         publishPlaybackClockSample(origin: .stateChanged)
+        ThirdPartySourceLog.trace("[恢复诊断] engine.FAIL \(error.localizedDescription) — 这可能是恢复后停播的真凶")
         onFailure?(error)
     }
     private func transition(to newState: AudioPlaybackState) {
@@ -302,6 +308,7 @@ final class AudioPlaybackEngine {
             let wasSuspended = notification.userInfo?[
                 AVAudioSessionInterruptionWasSuspendedKey
             ] as? Bool ?? false
+            ThirdPartySourceLog.trace("[恢复诊断] 系统中断 BEGAN reason=\(reason.map { "\($0.rawValue)" } ?? "nil") wasSuspended=\(wasSuspended)")
             onInterruptionBegan?(
                 AudioSessionInterruptionBegan(
                     routeDisconnected: reason == .routeDisconnected,
@@ -317,6 +324,7 @@ final class AudioPlaybackEngine {
                 AVAudioSession.InterruptionOptions(
                     rawValue: rawOptions
                 ).contains(.shouldResume)
+            ThirdPartySourceLog.trace("[恢复诊断] 系统中断 ENDED shouldResume=\(shouldResume) rawOptions=\(rawOptions)")
             onInterruptionEnded?(shouldResume)
         @unknown default:
             break

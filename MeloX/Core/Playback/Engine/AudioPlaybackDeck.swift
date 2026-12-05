@@ -186,6 +186,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     func audioPlayerStateChanged(player: AudioStreaming.AudioPlayer,
                                  with newState: AudioPlayerState, previous: AudioPlayerState) {
         guard player === self.player else { return }
+        ThirdPartySourceLog.trace("[恢复诊断] deck 底层状态 \(previous) → \(newState), wantsPlayback=\(wantsPlayback)")
         switch newState {
         case .playing:
             guard initialSeek == nil, !player.isSeeking, player.state == .playing else { return }
@@ -219,6 +220,7 @@ final class AudioPlaybackDeck: NSObject, @preconcurrency AudioPlayerDelegate {
     }
     func audioPlayerUnexpectedError(player: AudioStreaming.AudioPlayer, error: AudioPlayerError) {
         guard player === self.player else { return }
+        ThirdPartySourceLog.trace("[恢复诊断] deck 底层播放器报错 \(error) — 可能是中断恢复后流中断")
         self.error = error
         isSeeking = false
         wantsPlayback = false

@@ -192,7 +192,7 @@ enum ThirdPartySourceLog {
     )
 
     private static let diagnosticKey = "melox.thirdParty.diagnosticLog"
-    private static let maxLines = 80
+    private static let maxLines = 200
 
     /// 关键节点的诊断日志。UserDefaults 线程安全，App 崩溃后仍保留。
     static func trace(_ message: String) {
