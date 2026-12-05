@@ -1508,7 +1508,12 @@ final class PlayerStore {
     }
 
     private func handleAudioInterruptionEnded(shouldResume: Bool) {
-        if shouldResume, shouldResumeAfterInterruption {
+        // 不强依赖系统的 .shouldResume：.playback category 被视频类 App 中断时，
+        // 系统结束通知常不带该 option，导致中断结束后音乐停在暂停态。
+        // 中断开始时已用 shouldResumeAfterInterruption 记录「中断前是否在播放」；
+        // 路由断开（耳机拔出）时该标志为 false，不会误恢复。
+        _ = shouldResume
+        if shouldResumeAfterInterruption {
             engine.play()
         }
         shouldResumeAfterInterruption = false
