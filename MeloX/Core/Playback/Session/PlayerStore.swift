@@ -1215,8 +1215,8 @@ final class PlayerStore {
         generation: Int
     ) async throws -> PlaybackSource {
         let store = ThirdPartySourceStore.shared
-        let thirdPartyActive = store.hasEnabledSources && store.playbackMode != .off
-        ThirdPartySourceLog.trace("播放解析：\(song.name) 模式=\(store.playbackMode.rawValue) 已启用音源=\(store.enabledSources.count)")
+        let thirdPartyActive = store.isThirdPartyResolutionAvailable && store.playbackMode != .off
+        ThirdPartySourceLog.trace("播放解析：\(song.name) 模式=\(store.playbackMode.rawValue) 已启用音源=\(store.enabledSources.count) 远程UNM=\(store.isUnmConfigured)")
 
         if thirdPartyActive, store.playbackMode == .prefer {
             if let source = await thirdPartyPlaybackSource(for: song) {

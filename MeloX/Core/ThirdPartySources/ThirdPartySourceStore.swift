@@ -247,6 +247,52 @@ final class ThirdPartySourceStore: ObservableObject {
         }
     }
 
+    // MARK: - 远程 UNM 换源服务（对齐 Melodia SourcePreferences）
+    static let unmServerURLKey = "melox.unm.serverURL"
+    static let unmRemoteFallbackEnabledKey = "melox.unm.remoteFallbackEnabled"
+    static let unmAutoMatchKey = "melox.unm.autoMatch"
+
+    /// 服务地址默认留空，由用户填写（Melodia 同样没有内置公共服务器）。
+    var unmServerURL: String {
+        get { UserDefaults.standard.string(forKey: Self.unmServerURLKey) ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            UserDefaults.standard.set(trimmed, forKey: Self.unmServerURLKey)
+            objectWillChange.send()
+        }
+    }
+
+    /// 是否在本地音源未命中时启用远程 UNM 兜底（默认关闭）。
+    var unmRemoteFallbackEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.unmRemoteFallbackEnabledKey) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.unmRemoteFallbackEnabledKey)
+            objectWillChange.send()
+        }
+    }
+
+    /// 不传 source，由服务端自动轮询（Melodia 默认 true）。
+    var unmAutoMatch: Bool {
+        get {
+            guard UserDefaults.standard.object(forKey: Self.unmAutoMatchKey) != nil else { return true }
+            return UserDefaults.standard.bool(forKey: Self.unmAutoMatchKey)
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Self.unmAutoMatchKey)
+            objectWillChange.send()
+        }
+    }
+
+    var isUnmConfigured: Bool {
+        unmRemoteFallbackEnabled && !unmServerURL.isEmpty
+    }
+
+    /// 第三方解析是否可用：本地导入音源或远程 UNM 任一启用即可。
+    var isThirdPartyResolutionAvailable: Bool {
+        hasEnabledSources || isUnmConfigured
+    }
+
     private let defaults = UserDefaults.standard
 
     private init() {

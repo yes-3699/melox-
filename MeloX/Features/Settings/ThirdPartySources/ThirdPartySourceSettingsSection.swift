@@ -54,6 +54,9 @@ struct ThirdPartySourceManagerView: View {
     @State private var editingSource: ThirdPartySource?
     @State private var errorMessage: String?
     @State private var diagnosticLines: [String] = []
+    @State private var unmServerURL: String = ThirdPartySourceStore.shared.unmServerURL
+    @State private var unmTestResult: String?
+    @State private var unmTesting = false
 
     var body: some View {
         List {
@@ -78,6 +81,48 @@ struct ThirdPartySourceManagerView: View {
                 Text("播放")
             } footer: {
                 Text("失败兜底：官方解析失败或仅试听时尝试第三方音源；优先使用：直接通过第三方音源播放，失败再回退官方。")
+            }
+
+            Section {
+                Toggle("启用远程 UNM 兜底", isOn: Binding(
+                    get: { store.unmRemoteFallbackEnabled },
+                    set: { store.unmRemoteFallbackEnabled = $0 }
+                ))
+                TextField("https://unm.example.com", text: $unmServerURL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled(true)
+                    .keyboardType(.URL)
+                    .onChange(of: unmServerURL) { newValue in
+                        store.unmServerURL = newValue
+                    }
+                Toggle("自动匹配音源（服务端轮询）", isOn: Binding(
+                    get: { store.unmAutoMatch },
+                    set: { store.unmAutoMatch = $0 }
+                ))
+                Button {
+                    let serverURL = store.unmServerURL
+                    Task { @MainActor in
+                        unmTesting = true
+                        let ok = await UnmApiClient.testConnection(serverURL: serverURL)
+                        unmTestResult = ok ? "连接成功" : "连接失败，请检查地址或服务"
+                        unmTesting = false
+                    }
+                } label: {
+                    HStack {
+                        Text(unmTesting ? "测试中…" : "测试连接")
+                        Spacer()
+                        if let result = unmTestResult {
+                            Text(result)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(unmTesting || store.unmServerURL.isEmpty)
+            } header: {
+                Text("远程 UNM 服务")
+            } footer: {
+                Text("填写你自己的 UNM Utils 服务根地址（不带 /match）。本地脚本全部失败时作为兜底换源；留空则不启用。")
             }
 
             Section {
