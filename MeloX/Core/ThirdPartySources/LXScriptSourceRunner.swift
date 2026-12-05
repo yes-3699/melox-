@@ -239,9 +239,15 @@ final class MeloXLXScriptBridge: NSObject, MeloXLXScriptBridgeExports {
         // 判断兼容性并决定注册哪些解析入口/走哪条 API 分支。绝不能把 MeloX 自己的
         // App 版本号（2.0）传给脚本，否则脚本会判定版本不兼容导致全部音源失效。
         self.version = "1.6.5.1"
+        // 对齐 Melodia LxPluginEngine.runScript + lxScriptInfoJs：
+        // 从脚本注释头解析 name/description/version/author 注入 currentScriptInfo。
+        // 部分脚本会读这些字段决定是否启用某接口/校验授权。
+        let header = Self.parseScriptHeader(script)
         self.currentScriptInfo = [
-            "name": source.name,
-            "version": source.headers["version"] ?? "",
+            "name": header["name"] ?? source.name,
+            "description": header["description"] ?? "",
+            "version": header["version"] ?? (source.headers["version"] ?? ""),
+            "author": header["author"] ?? "",
             "rawScript": script
         ]
         let config = URLSessionConfiguration.default
@@ -327,11 +333,11 @@ final class MeloXLXScriptBridge: NSObject, MeloXLXScriptBridgeExports {
                     "bodyText": parsed.text,
                     "ok": (200..<300).contains(http.statusCode)
                 ]
-                if http.statusCode >= 400 {
-                    callback.call(withArguments: [["message": "HTTP \(http.statusCode)"], responseObject])
-                } else {
-                    callback.call(withArguments: [NSNull(), responseObject])
-                }
+                // 对齐 Melodia LxScriptHost.handleHttp：只有网络层抛异常才算错误；
+                // HTTP 状态码 >=400 仍把响应体照常回传给脚本（部分接口错误体里
+                // 也带可用数据/明确错误信息，脚本需要自行判断）。
+                // 同时按 Melodia 的 __melodia_handle_http_response 传第 3 个参数 body。
+                callback.call(withArguments: [NSNull(), responseObject, body])
             }
         }.resume()
     }
@@ -367,6 +373,24 @@ final class MeloXLXScriptBridge: NSObject, MeloXLXScriptBridgeExports {
             }
         }
         return [:]
+    }
+
+    /// 对齐 Melodia LxScriptSupport.parseScriptHeader：从脚本前 50 行注释头
+    /// 解析 @name / @description / @version / @author。
+    private static func parseScriptHeader(_ script: String) -> [String: String] {
+        var result: [String: String] = [:]
+        let keys = ["@name", "@description", "@version", "@author"]
+        for line in script.split(separator: "\n").prefix(50) {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            for key in keys where trimmed.contains(key) {
+                if let range = trimmed.range(of: key) {
+                    let value = trimmed[range.upperBound...]
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !value.isEmpty { result[String(key.dropFirst())] = value }
+                }
+            }
+        }
+        return result
     }
 }
 
@@ -527,6 +551,55 @@ final class MeloXLXScriptRuntime {
                         return value !== null && typeof value === 'object'
                             ? value
                             : JSON.__meloxOriginalParse(value);
+                    };
+                }
+                // 对齐 Melodia：Melodia 用 WebView 执行脚本，天然带全套 Web API。
+                // MeloX 用 JavaScriptCore，缺失这些宿主 API，混淆脚本（墨澜/栖弦等）
+                // 会直接报错或走错分支。这里补齐最小可用实现。
+                if (typeof globalThis.setTimeout !== 'function') {
+                    globalThis.setTimeout = function(fn) {
+                        var args = Array.prototype.slice.call(arguments, 2);
+                        Promise.resolve().then(function() {
+                            if (typeof fn === 'function') { fn.apply(globalThis, args); }
+                        });
+                        return 0;
+                    };
+                }
+                if (typeof globalThis.clearTimeout !== 'function') {
+                    globalThis.clearTimeout = function() {};
+                }
+                if (typeof globalThis.setInterval !== 'function') {
+                    globalThis.setInterval = function(fn) {
+                        return globalThis.setTimeout(fn);
+                    };
+                }
+                if (typeof globalThis.clearInterval !== 'function') {
+                    globalThis.clearInterval = function() {};
+                }
+                if (typeof globalThis.btoa !== 'function') {
+                    globalThis.btoa = function(s) {
+                        var bytes = nativeLX.utils.buffer.from(String(s), 'utf8');
+                        return nativeLX.utils.buffer.bufToString(bytes, 'base64');
+                    };
+                }
+                if (typeof globalThis.atob !== 'function') {
+                    globalThis.atob = function(s) {
+                        var bytes = nativeLX.utils.buffer.from(String(s), 'base64');
+                        return nativeLX.utils.buffer.bufToString(bytes, 'utf8');
+                    };
+                }
+                if (typeof globalThis.TextEncoder !== 'function') {
+                    globalThis.TextEncoder = function() {
+                        this.encode = function(s) {
+                            return nativeLX.utils.buffer.from(String(s), 'utf8');
+                        };
+                    };
+                }
+                if (typeof globalThis.TextDecoder !== 'function') {
+                    globalThis.TextDecoder = function() {
+                        this.decode = function(b) {
+                            return nativeLX.utils.buffer.bufToString(b, 'utf8');
+                        };
                     };
                 }
             })();
