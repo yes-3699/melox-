@@ -325,7 +325,7 @@ final class AutoMixPlaybackCoordinator {
         }
         // 第三方音源兜底：官方失败或仅试听时走用户导入的音源。
         let store = ThirdPartySourceStore.shared
-        let thirdPartyActive = store.hasEnabledSources && store.playbackMode != .off
+        let thirdPartyActive = store.isThirdPartyResolutionAvailable && store.playbackMode != .off
         do {
             return (
                 try await api.playbackSource(

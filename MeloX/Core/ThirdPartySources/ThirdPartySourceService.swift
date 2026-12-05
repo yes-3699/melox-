@@ -49,8 +49,14 @@ enum ThirdPartySourceService {
             return "\(source.name)[\(type)]"
         }.joined(separator: "、")
         ThirdPartySourceLog.trace("解析开始：\(name) ID=\(neteaseID) 启用音源=\(sources.count) 明细=\(sourceSummary)")
-        guard !sources.isEmpty else {
-            ThirdPartySourceLog.trace("没有启用的第三方音源")
+
+        // 远程 UNM 是独立通道：没有本地音源时也能单独工作（对齐 Melodia AudioSourceRouter）。
+        let store = ThirdPartySourceStore.shared
+        let unmEnabled = store.isUnmConfigured
+        if unmEnabled {
+            ThirdPartySourceLog.trace("远程 UNM 已启用：\(store.unmServerURL)")
+        } else if sources.isEmpty {
+            ThirdPartySourceLog.trace("没有启用的第三方音源，且远程 UNM 未配置")
             return nil
         }
 
@@ -60,6 +66,24 @@ enum ThirdPartySourceService {
 
         // 慢源/失效源不要拖住播放：全部候选一起请求，最快命中的播放地址直接返回。
         return await withTaskGroup(of: Resolved?.self) { group in
+            if unmEnabled {
+                // 只捕获纯值，避免把 ObservableObject 带进 @Sendable 闭包。
+                let serverURL = store.unmServerURL
+                let autoMatch = store.unmAutoMatch
+                let provider = providerCode
+                group.addTask {
+                    guard let matched = await UnmApiClient.matchSong(
+                        serverURL: serverURL,
+                        songID: neteaseID,
+                        source: autoMatch ? nil : provider
+                    ) else { return nil }
+                    return Resolved(
+                        url: matched.url,
+                        source: "远程 UNM (\(matched.source ?? "auto"))",
+                        quality: .kb320
+                    )
+                }
+            }
             for source in uniqueSources {
                 group.addTask {
                     // 内联判断，避免在 @Sendable 闭包中调用可能被推断为 @MainActor 的静态方法。
